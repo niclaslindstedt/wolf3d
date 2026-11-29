@@ -1,12 +1,11 @@
 // ID_VL.C
 
-#include <dos.h>
-#include <alloc.h>
-#include <mem.h>
-#include <string.h>
+// SDL port: <dos.h>, <alloc.h>, <mem.h>, <string.h> come with ID_HEAD.H (sdl/port.h)
 #include "ID_HEAD.H"
 #include "ID_VL.H"
 #pragma hdrstop
+
+int US_CheckParm(char *parm,char **strings);	// SDL port: prototype (ID_US.H is not included)
 
 //
 // SC_INDEX is expected to stay at SC_MAPMASK for proper operation
@@ -72,7 +71,7 @@ void	VL_Startup (void)
 {
 	int i,videocard;
 
-	asm	cld;
+	// SDL port: asm cld (string instructions forward) is implied
 
 	videocard = VL_VideoID ();
 	for (i = 1;i < _argc;i++)
@@ -114,8 +113,8 @@ void	VL_Shutdown (void)
 
 void	VL_SetVGAPlaneMode (void)
 {
-asm	mov	ax,0x13
-asm	int	0x10
+	_AX = 0x13;				// SDL port: asm mov ax,0x13 / int 0x10
+	geninterrupt(0x10);
 	VL_DePlaneVGA ();
 	VGAMAPMASK(15);
 	VL_SetLineWidth (40);
@@ -132,8 +131,8 @@ asm	int	0x10
 
 void	VL_SetTextMode (void)
 {
-asm	mov	ax,3
-asm	int	0x10
+	_AX = 3;				// SDL port: asm mov ax,3 / int 0x10
+	geninterrupt(0x10);
 }
 
 //===========================================================================
@@ -150,25 +149,13 @@ asm	int	0x10
 
 void VL_ClearVideo (byte color)
 {
-asm	mov	dx,GC_INDEX
-asm	mov	al,GC_MODE
-asm	out	dx,al
-asm	inc	dx
-asm	in	al,dx
-asm	and	al,0xfc				// write mode 0 to store directly to video
-asm	out	dx,al
+	// SDL port: the assembly in C
+	outportb(GC_INDEX,GC_MODE);
+	outportb(GC_INDEX+1,inportb(GC_INDEX+1)&0xfc);	// write mode 0 to store directly to video
 
-asm	mov	dx,SC_INDEX
-asm	mov	ax,SC_MAPMASK+15*256
-asm	out	dx,ax				// write through all four planes
+	outport(SC_INDEX,SC_MAPMASK+15*256);	// write through all four planes
 
-asm	mov	ax,SCREENSEG
-asm	mov	es,ax
-asm	mov	al,[color]
-asm	mov	ah,al
-asm	mov	cx,0x8000			// 0x8000 words, clearing 8 video bytes/word
-asm	xor	di,di
-asm	rep	stosw
+	VGA_Fill(0,color,0x10000);		// 0x8000 words, clearing 8 video bytes/word
 }
 
 
@@ -372,43 +359,11 @@ void VL_SetPalette (byte far *palette)
 {
 	int	i;
 
-//	outportb (PEL_WRITE_ADR,0);
-//	for (i=0;i<768;i++)
-//		outportb(PEL_DATA,*palette++);
-
-	asm	mov	dx,PEL_WRITE_ADR
-	asm	mov	al,0
-	asm	out	dx,al
-	asm	mov	dx,PEL_DATA
-	asm	lds	si,[palette]
-
-	asm	test	[ss:fastpalette],1
-	asm	jz	slowset
-//
-// set palette fast for cards that can take it
-//
-	asm	mov	cx,768
-	asm	rep outsb
-	asm	jmp	done
-
-//
-// set palette slowly for some video cards
-//
-slowset:
-	asm	mov	cx,256
-setloop:
-	asm	lodsb
-	asm	out	dx,al
-	asm	lodsb
-	asm	out	dx,al
-	asm	lodsb
-	asm	out	dx,al
-	asm	loop	setloop
-
-done:
-	asm	mov	ax,ss
-	asm	mov	ds,ax
-
+	// SDL port: the assembly in C (fastpalette's rep outsb and the slow loop
+	// send the same bytes)
+	outportb (PEL_WRITE_ADR,0);
+	for (i=0;i<768;i++)
+		outportb(PEL_DATA,*palette++);
 }
 
 
@@ -604,7 +559,7 @@ void VL_Plot (int x, int y, int color)
 
 	mask = pixmasks[x&3];
 	VGAMAPMASK(mask);
-	*(byte far *)MK_FP(SCREENSEG,bufferofs+(ylookup[y]+(x>>2))) = color;
+	VGA_Write(bufferofs+(ylookup[y]+(x>>2)),color);	// SDL port: was *(byte far *)MK_FP(SCREENSEG,...) = color
 	VGAMAPMASK(15);
 }
 
@@ -620,7 +575,7 @@ void VL_Plot (int x, int y, int color)
 void VL_Hlin (unsigned x, unsigned y, unsigned width, unsigned color)
 {
 	unsigned		xbyte;
-	byte			far *dest;
+	unsigned		dest;		// SDL port: offset in video memory (was byte far *)
 	byte			leftmask,rightmask;
 	int				midbytes;
 
@@ -629,26 +584,26 @@ void VL_Hlin (unsigned x, unsigned y, unsigned width, unsigned color)
 	rightmask = rightmasks[(x+width-1)&3];
 	midbytes = ((x+width+3)>>2) - xbyte - 2;
 
-	dest = MK_FP(SCREENSEG,bufferofs+ylookup[y]+xbyte);
+	dest = bufferofs+ylookup[y]+xbyte;
 
 	if (midbytes<0)
 	{
 	// all in one byte
 		VGAMAPMASK(leftmask&rightmask);
-		*dest = color;
+		VGA_Write(dest,color);
 		VGAMAPMASK(15);
 		return;
 	}
 
 	VGAMAPMASK(leftmask);
-	*dest++ = color;
+	VGA_Write(dest++,color);
 
 	VGAMAPMASK(15);
-	_fmemset (dest,color,midbytes);
+	VGA_Fill (dest,color,midbytes);
 	dest+=midbytes;
 
 	VGAMAPMASK(rightmask);
-	*dest = color;
+	VGA_Write(dest,color);
 
 	VGAMAPMASK(15);
 }
@@ -664,16 +619,17 @@ void VL_Hlin (unsigned x, unsigned y, unsigned width, unsigned color)
 
 void VL_Vlin (int x, int y, int height, int color)
 {
-	byte	far *dest,mask;
+	unsigned	dest;		// SDL port: offset in video memory (was byte far *)
+	byte		mask;
 
 	mask = pixmasks[x&3];
 	VGAMAPMASK(mask);
 
-	dest = MK_FP(SCREENSEG,bufferofs+ylookup[y]+(x>>2));
+	dest = bufferofs+ylookup[y]+(x>>2);
 
 	while (height--)
 	{
-		*dest = color;
+		VGA_Write(dest,color);
 		dest += linewidth;
 	}
 
@@ -691,7 +647,7 @@ void VL_Vlin (int x, int y, int height, int color)
 
 void VL_Bar (int x, int y, int width, int height, int color)
 {
-	byte	far *dest;
+	unsigned	dest;		// SDL port: offset in video memory (was byte far *)
 	byte	leftmask,rightmask;
 	int		midbytes,linedelta;
 
@@ -700,7 +656,7 @@ void VL_Bar (int x, int y, int width, int height, int color)
 	midbytes = ((x+width+3)>>2) - (x>>2) - 2;
 	linedelta = linewidth-(midbytes+1);
 
-	dest = MK_FP(SCREENSEG,bufferofs+ylookup[y]+(x>>2));
+	dest = bufferofs+ylookup[y]+(x>>2);
 
 	if (midbytes<0)
 	{
@@ -708,7 +664,7 @@ void VL_Bar (int x, int y, int width, int height, int color)
 		VGAMAPMASK(leftmask&rightmask);
 		while (height--)
 		{
-			*dest = color;
+			VGA_Write(dest,color);
 			dest += linewidth;
 		}
 		VGAMAPMASK(15);
@@ -718,14 +674,14 @@ void VL_Bar (int x, int y, int width, int height, int color)
 	while (height--)
 	{
 		VGAMAPMASK(leftmask);
-		*dest++ = color;
+		VGA_Write(dest++,color);
 
 		VGAMAPMASK(15);
-		_fmemset (dest,color,midbytes);
+		VGA_Fill (dest,color,midbytes);
 		dest+=midbytes;
 
 		VGAMAPMASK(rightmask);
-		*dest = color;
+		VGA_Write(dest,color);
 
 		dest+=linedelta;
 	}
@@ -761,14 +717,7 @@ void VL_MemToLatch (byte far *source, int width, int height, unsigned dest)
 		VGAMAPMASK(mask);
 		mask <<= 1;
 
-asm	mov	cx,count
-asm mov ax,SCREENSEG
-asm mov es,ax
-asm	mov	di,[dest]
-asm	lds	si,[source]
-asm	rep movsb
-asm mov	ax,ss
-asm	mov	ds,ax
+		VGA_WriteBlock(dest,source,count);	// SDL port: asm rep movsb to video memory
 
 		source+= count;
 	}
@@ -790,11 +739,12 @@ asm	mov	ds,ax
 
 void VL_MemToScreen (byte far *source, int width, int height, int x, int y)
 {
-	byte    far *screen,far *dest,mask;
+	unsigned	screen,dest;	// SDL port: offsets in video memory (were byte far *)
+	byte	mask;
 	int		plane;
 
 	width>>=2;
-	dest = MK_FP(SCREENSEG,bufferofs+ylookup[y]+(x>>2) );
+	dest = bufferofs+ylookup[y]+(x>>2);
 	mask = 1 << (x&3);
 
 	for (plane = 0; plane<4; plane++)
@@ -806,7 +756,7 @@ void VL_MemToScreen (byte far *source, int width, int height, int x, int y)
 
 		screen = dest;
 		for (y=0;y<height;y++,screen+=linewidth,source+=width)
-			_fmemcpy (screen,source,width);
+			VGA_WriteBlock (screen,source,width);
 	}
 }
 
@@ -825,15 +775,13 @@ void VL_MemToScreen (byte far *source, int width, int height, int x, int y)
 
 void VL_MaskedToScreen (byte far *source, int width, int height, int x, int y)
 {
-	byte    far *screen,far *dest,mask;
-	byte	far *maskptr;
+	unsigned	screen,dest;	// SDL port: offsets in video memory (were byte far *)
+	byte	mask;
 	int		plane;
 
 	width>>=2;
-	dest = MK_FP(SCREENSEG,bufferofs+ylookup[y]+(x>>2) );
-//	mask = 1 << (x&3);
-
-//	maskptr = source;
+	dest = bufferofs+ylookup[y]+(x>>2);
+	mask = 1 << (x&3);		// SDL port: mask was used uninitialized (commented out)
 
 	for (plane = 0; plane<4; plane++)
 	{
@@ -844,7 +792,7 @@ void VL_MaskedToScreen (byte far *source, int width, int height, int x, int y)
 
 		screen = dest;
 		for (y=0;y<height;y++,screen+=linewidth,source+=width)
-			_fmemcpy (screen,source,width);
+			VGA_WriteBlock (screen,source,width);
 	}
 }
 
@@ -860,35 +808,19 @@ void VL_MaskedToScreen (byte far *source, int width, int height, int x, int y)
 
 void VL_LatchToScreen (unsigned source, int width, int height, int x, int y)
 {
+	unsigned	dest;
+
 	VGAWRITEMODE(1);
 	VGAMAPMASK(15);
 
-asm	mov	di,[y]				// dest = bufferofs+ylookup[y]+(x>>2)
-asm	shl	di,1
-asm	mov	di,[WORD PTR ylookup+di]
-asm	add	di,[bufferofs]
-asm	mov	ax,[x]
-asm	shr	ax,2
-asm	add	di,ax
-
-asm	mov	si,[source]
-asm	mov	ax,[width]
-asm	mov	bx,[linewidth]
-asm	sub	bx,ax
-asm	mov	dx,[height]
-asm	mov	cx,SCREENSEG
-asm	mov	ds,cx
-asm	mov	es,cx
-
-drawline:
-asm	mov	cx,ax
-asm	rep movsb
-asm	add	di,bx
-asm	dec	dx
-asm	jnz	drawline
-
-asm	mov	ax,ss
-asm	mov	ds,ax
+	// SDL port: the assembly in C
+	dest = bufferofs+ylookup[y]+(x>>2);
+	while (height--)
+	{
+		VGA_Copy(dest,source,width);
+		source += width;
+		dest += linewidth;
+	}
 
 	VGAWRITEMODE(0);
 }
@@ -959,36 +891,31 @@ asm	mov	ds,ax
 
 void VL_DrawTile8String (char *str, char far *tile8ptr, int printx, int printy)
 {
-	int		i;
-	unsigned	far *dest,far *screen,far *src;
+	int		i,plane;
+	unsigned	dest,screen;	// SDL port: offsets in video memory (were unsigned far *)
+	byte	*src;
 
-	dest = MK_FP(SCREENSEG,bufferofs+ylookup[printy]+(printx>>2));
+	dest = bufferofs+ylookup[printy]+(printx>>2);
 
 	while (*str)
 	{
-		src = (unsigned far *)(tile8ptr + (*str<<6));
+		src = (byte *)(tile8ptr + (*str<<6));
 		// each character is 64 bytes
 
-		VGAMAPMASK(1);
-		screen = dest;
-		for (i=0;i<8;i++,screen+=linewidth)
-			*screen = *src++;
-		VGAMAPMASK(2);
-		screen = dest;
-		for (i=0;i<8;i++,screen+=linewidth)
-			*screen = *src++;
-		VGAMAPMASK(4);
-		screen = dest;
-		for (i=0;i<8;i++,screen+=linewidth)
-			*screen = *src++;
-		VGAMAPMASK(8);
-		screen = dest;
-		for (i=0;i<8;i++,screen+=linewidth)
-			*screen = *src++;
+		for (plane=0;plane<4;plane++)
+		{
+			VGAMAPMASK(1<<plane);
+			screen = dest;
+			for (i=0;i<8;i++,screen+=linewidth*2,src+=2)	// (unsigned far * arithmetic: words)
+			{
+				VGA_Write(screen,src[0]);		// a word store
+				VGA_Write(screen+1,src[1]);
+			}
+		}
 
 		str++;
 		printx += 8;
-		dest+=2;
+		dest+=2*2;			// (unsigned far * arithmetic: words)
 	}
 }
 
@@ -1005,7 +932,7 @@ void VL_DrawTile8String (char *str, char far *tile8ptr, int printx, int printy)
 void VL_DrawLatch8String (char *str, unsigned tile8ptr, int printx, int printy)
 {
 	int		i;
-	unsigned	src,dest;
+	unsigned	src,dest,di;
 
 	dest = bufferofs+ylookup[printy]+(printx>>2);
 
@@ -1016,40 +943,13 @@ void VL_DrawLatch8String (char *str, unsigned tile8ptr, int printx, int printy)
 	{
 		src = tile8ptr + (*str<<4);		// each character is 16 latch bytes
 
-asm	mov	si,[src]
-asm	mov	di,[dest]
-asm	mov	dx,[linewidth]
-
-asm	mov	ax,SCREENSEG
-asm	mov	ds,ax
-
-asm	lodsw
-asm	mov	[di],ax
-asm	add	di,dx
-asm	lodsw
-asm	mov	[di],ax
-asm	add	di,dx
-asm	lodsw
-asm	mov	[di],ax
-asm	add	di,dx
-asm	lodsw
-asm	mov	[di],ax
-asm	add	di,dx
-asm	lodsw
-asm	mov	[di],ax
-asm	add	di,dx
-asm	lodsw
-asm	mov	[di],ax
-asm	add	di,dx
-asm	lodsw
-asm	mov	[di],ax
-asm	add	di,dx
-asm	lodsw
-asm	mov	[di],ax
-asm	add	di,dx
-
-asm	mov	ax,ss
-asm	mov	ds,ax
+		// SDL port: the assembly (lodsw / mov [di],ax eight times) in C
+		di = dest;
+		for (i=0;i<8;i++,src+=2,di+=linewidth)
+		{
+			VGA_Write(di,VGA_Read(src));
+			VGA_Write(di+1,VGA_Read(src+1));
+		}
 
 		str++;
 		printx += 8;

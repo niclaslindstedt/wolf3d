@@ -4,7 +4,7 @@
 #pragma hdrstop
 
 #ifdef MYPROFILE
-#include <TIME.H>
+// SDL port: <TIME.H> is in sdl/port.h
 #endif
 
 
@@ -222,7 +222,7 @@ void ScanInfoPlane (void)
 {
 	unsigned	x,y,i,j;
 	int			tile;
-	unsigned	far	*start;
+	word	far	*start;
 
 	start = mapsegs[1];
 	for (y=0;y<mapheight;y++)
@@ -625,7 +625,7 @@ void ScanInfoPlane (void)
 void SetupGameLevel (void)
 {
 	int	x,y,i;
-	unsigned	far *map,tile,spot;
+	word	far *map,tile,spot;
 
 
 	if (!loadedgame)
@@ -671,13 +671,13 @@ void SetupGameLevel (void)
 			{
 			// solid wall
 				tilemap[x][y] = tile;
-				(unsigned)actorat[x][y] = tile;
+				*(uintptr_t *)&actorat[x][y] = tile;
 			}
 			else
 			{
 			// area floor
 				tilemap[x][y] = 0;
-				(unsigned)actorat[x][y] = 0;
+				*(uintptr_t *)&actorat[x][y] = 0;
 			}
 		}
 
@@ -734,7 +734,7 @@ void SetupGameLevel (void)
 			if (tile == AMBUSHTILE)
 			{
 				tilemap[x][y] = 0;
-				if ( (unsigned)actorat[x][y] == AMBUSHTILE)
+				if ( (uintptr_t)actorat[x][y] == AMBUSHTILE)
 					actorat[x][y] = NULL;
 
 				if (*map >= AREATILE)
@@ -943,7 +943,7 @@ void FinishDemoRecord (void)
 	length = demoptr - (char far *)demobuffer;
 
 	demoptr = ((char far *)demobuffer)+1;
-	*(unsigned far *)demoptr = length;
+	*(word far *)demoptr = length;
 
 	CenterWindow(24,3);
 	PrintY+=6;
@@ -1066,7 +1066,8 @@ void PlayDemo (int demonumber)
 	NewGame (1,0);
 	gamestate.mapon = *demoptr++;
 	gamestate.difficulty = gd_hard;
-	length = *((unsigned far *)demoptr)++;
+	length = *((word far *)demoptr);	// SDL port: was *((word far *)demoptr)++
+	demoptr += 2;
 	demoptr++;
 	lastdemoptr = demoptr-4+length;
 

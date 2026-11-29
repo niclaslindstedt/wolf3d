@@ -1,6 +1,6 @@
 // WL_MAIN.C
 
-#include <conio.h>
+// SDL port: <conio.h> is sdl/port.h
 #include "WL_DEF.H"
 #pragma hdrstop
 
@@ -315,6 +315,80 @@ long DoChecksum(byte far *source,unsigned size,long checksum)
 /*
 ==================
 =
+= SDL port: pointers in saved games
+=
+= SaveTheGame wrote actorat[][], laststatobj, the statobjs' visspot and the
+= actors' state pointers as they were in memory.  The DOS executable was
+= always loaded the same way; a 64 bit executable is not (ASLR), so these are
+= written as offsets from the array or global they point into and turned
+= back into pointers when loaded.
+=
+==================
+*/
+
+#define SAVE_OBJLIST	1		// tag (bits 56-63) + signed 32 bit offset
+#define SAVE_STATLIST	2
+#define SAVE_SPOTVIS	3
+#define SAVE_GLOBAL		4
+#define SAVE_TAG(t,o)	(((uintptr_t)(t) << 56) | (uint32_t)(int32_t)(o))
+
+static uintptr_t SDL_PtrToSave (void *p)
+{
+	byte *b = p;
+
+	if ((uintptr_t)p < 0x10000)						// NULL, tile numbers, doors
+		return (uintptr_t)p;
+	if (b >= (byte *)objlist && b < (byte *)(objlist+MAXACTORS))
+		return SAVE_TAG(SAVE_OBJLIST,b - (byte *)objlist);
+	if (b >= (byte *)statobjlist && b <= (byte *)(statobjlist+MAXSTATS))
+		return SAVE_TAG(SAVE_STATLIST,b - (byte *)statobjlist);
+	if (b >= &spotvis[0][0] && b <= &spotvis[0][0] + sizeof(spotvis))
+		return SAVE_TAG(SAVE_SPOTVIS,b - &spotvis[0][0]);
+	return SAVE_TAG(SAVE_GLOBAL,b - (byte *)&gamestate);	// statetype tables
+}
+
+static void *SDL_SaveToPtr (uintptr_t v)
+{
+	int32_t ofs = (int32_t)(uint32_t)v;
+
+	switch (v >> 56)
+	{
+	case 0:				return (void *)v;
+	case SAVE_OBJLIST:	return (byte *)objlist + ofs;
+	case SAVE_STATLIST:	return (byte *)statobjlist + ofs;
+	case SAVE_SPOTVIS:	return &spotvis[0][0] + ofs;
+	}
+	return (byte *)&gamestate + ofs;
+}
+
+static void SDL_ActoratForSave (boolean save)
+{
+	int x,y;
+	for (x=0;x<MAPSIZE;x++)
+		for (y=0;y<MAPSIZE;y++)
+			if (save)
+				actorat[x][y] = (objtype *)SDL_PtrToSave(actorat[x][y]);
+			else
+				actorat[x][y] = SDL_SaveToPtr((uintptr_t)actorat[x][y]);
+}
+
+static void SDL_StatsForSave (boolean save)
+{
+	int i;
+	for (i=0;i<MAXSTATS;i++)
+		if (save)
+			statobjlist[i].visspot = (byte *)SDL_PtrToSave(statobjlist[i].visspot);
+		else
+			statobjlist[i].visspot = SDL_SaveToPtr((uintptr_t)statobjlist[i].visspot);
+	if (save)
+		laststatobj = (statobj_t *)SDL_PtrToSave(laststatobj);
+	else
+		laststatobj = SDL_SaveToPtr((uintptr_t)laststatobj);
+}
+
+/*
+==================
+=
 = SaveTheGame
 =
 ==================
@@ -379,16 +453,24 @@ boolean SaveTheGame(int file,int x,int y)
 	CA_FarWrite (file,(void far *)tilemap,sizeof(tilemap));
 	checksum = DoChecksum((byte far *)tilemap,sizeof(tilemap),checksum);
 	DiskFlopAnim(x,y);
+	SDL_ActoratForSave (true);		// SDL port: pointers as offsets
 	CA_FarWrite (file,(void far *)actorat,sizeof(actorat));
 	checksum = DoChecksum((byte far *)actorat,sizeof(actorat),checksum);
+	SDL_ActoratForSave (false);
 
 	CA_FarWrite (file,(void far *)areaconnect,sizeof(areaconnect));
 	CA_FarWrite (file,(void far *)areabyplayer,sizeof(areabyplayer));
 
 	for (ob = player ; ob ; ob=ob->next)
 	{
+	 objtype	saved;		// SDL port: the state pointer as an offset
+
 	 DiskFlopAnim(x,y);
-	 CA_FarWrite (file,(void far *)ob,sizeof(*ob));
+	 saved = *ob;
+	 saved.state = (statetype *)SDL_PtrToSave(ob->state);
+	 saved.next = (objtype *)SDL_PtrToSave(ob->next);
+	 saved.prev = (objtype *)SDL_PtrToSave(ob->prev);
+	 CA_FarWrite (file,(void far *)&saved,sizeof(saved));
 	}
 	nullobj.active = ac_badobject;          // end of file marker
 	DiskFlopAnim(x,y);
@@ -397,11 +479,13 @@ boolean SaveTheGame(int file,int x,int y)
 
 
 	DiskFlopAnim(x,y);
+	SDL_StatsForSave (true);		// SDL port: pointers as offsets
 	CA_FarWrite (file,(void far *)&laststatobj,sizeof(laststatobj));
 	checksum = DoChecksum((byte far *)&laststatobj,sizeof(laststatobj),checksum);
 	DiskFlopAnim(x,y);
 	CA_FarWrite (file,(void far *)statobjlist,sizeof(statobjlist));
 	checksum = DoChecksum((byte far *)statobjlist,sizeof(statobjlist),checksum);
+	SDL_StatsForSave (false);
 
 	DiskFlopAnim(x,y);
 	CA_FarWrite (file,(void far *)doorposition,sizeof(doorposition));
@@ -470,6 +554,7 @@ boolean LoadTheGame(int file,int x,int y)
 	DiskFlopAnim(x,y);
 	CA_FarRead (file,(void far *)actorat,sizeof(actorat));
 	checksum = DoChecksum((byte far *)actorat,sizeof(actorat),checksum);
+	SDL_ActoratForSave (false);		// SDL port: offsets back to pointers
 
 	CA_FarRead (file,(void far *)areaconnect,sizeof(areaconnect));
 	CA_FarRead (file,(void far *)areabyplayer,sizeof(areabyplayer));
@@ -479,6 +564,9 @@ boolean LoadTheGame(int file,int x,int y)
 	InitActorList ();
 	DiskFlopAnim(x,y);
 	CA_FarRead (file,(void far *)player,sizeof(*player));
+	player->state = SDL_SaveToPtr((uintptr_t)player->state);	// SDL port
+	player->next = SDL_SaveToPtr((uintptr_t)player->next);
+	player->prev = SDL_SaveToPtr((uintptr_t)player->prev);
 
 	while (1)
 	{
@@ -487,8 +575,9 @@ boolean LoadTheGame(int file,int x,int y)
 		if (nullobj.active == ac_badobject)
 			break;
 		GetNewActor ();
+		nullobj.state = SDL_SaveToPtr((uintptr_t)nullobj.state);	// SDL port
 	 // don't copy over the links
-		memcpy (new,&nullobj,sizeof(nullobj)-4);
+		memcpy (new,&nullobj,sizeof(nullobj)-2*sizeof(objtype *));	// SDL port: was -4 (two near pointers)
 	}
 
 
@@ -499,6 +588,7 @@ boolean LoadTheGame(int file,int x,int y)
 	DiskFlopAnim(x,y);
 	CA_FarRead (file,(void far *)statobjlist,sizeof(statobjlist));
 	checksum = DoChecksum((byte far *)statobjlist,sizeof(statobjlist),checksum);
+	SDL_StatsForSave (false);		// SDL port: offsets back to pointers
 
 	DiskFlopAnim(x,y);
 	CA_FarRead (file,(void far *)doorposition,sizeof(doorposition));
@@ -743,9 +833,9 @@ void SignonScreen (void)                        // VGA version
 //
 // reclaim the memory from the linked in signon screen
 //
-	segstart = FP_SEG(&introscn);
+	segstart = 0;			// SDL port: was FP_SEG(&introscn); MML_UseSpace does nothing
 	seglength = 64000/16;
-	if (FP_OFF(&introscn))
+	if (0)					// SDL port: was FP_OFF(&introscn)
 	{
 		segstart++;
 		seglength--;
@@ -1176,7 +1266,7 @@ void InitGame (void)
 		CA_CacheGrChunk (ERRORSCREEN);
 		screen = grsegs[ERRORSCREEN];
 		ShutdownId();
-		movedata ((unsigned)screen,7+7*160,0xb800,0,17*160);
+		memcpy (MK_FP(0xb800,0),(byte *)screen+7+7*160,17*160);	// SDL port: was movedata ((unsigned)screen,...)
 		gotoxy (1,23);
 		exit(1);
 	}
@@ -1370,7 +1460,7 @@ void Quit (char *error)
 
 	if (error && *error)
 	{
-	  movedata ((unsigned)screen,7,0xb800,0,7*160);
+	  memcpy (MK_FP(0xb800,0),(byte *)screen+7,7*160);	// SDL port: was movedata ((unsigned)screen,...)
 	  gotoxy (10,4);
 	  puts(error);
 	  gotoxy (1,8);
@@ -1381,7 +1471,7 @@ void Quit (char *error)
 	{
 		clrscr();
 		#ifndef JAPAN
-		movedata ((unsigned)screen,7,0xb800,0,4000);
+		memcpy (MK_FP(0xb800,0),(byte *)screen+7,4000);	// SDL port: was movedata ((unsigned)screen,...)
 		gotoxy(1,24);
 		#endif
 //asm	mov	bh,0
@@ -1583,7 +1673,8 @@ void    DemoLoop (void)
 
 char    *nosprtxt[] = {"nospr",nil};
 
-void main (void)
+// SDL port: sys_sdl.c:main runs this on the game thread
+void id_main (void)
 {
 	int     i;
 

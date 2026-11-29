@@ -98,20 +98,12 @@ extern	unsigned	bordercolor;
 // VGA hardware routines
 //
 
-#define VGAWRITEMODE(x) asm{\
-cli;\
-mov dx,GC_INDEX;\
-mov al,GC_MODE;\
-out dx,al;\
-inc dx;\
-in al,dx;\
-and al,252;\
-or al,x;\
-out dx,al;\
-sti;}
+// SDL port: the inline assembly of these macros, in C
+#define VGAWRITEMODE(x) {PC_Cli();outportb(GC_INDEX,GC_MODE);\
+outportb(GC_INDEX+1,(inportb(GC_INDEX+1)&252)|(x));PC_Popf();}
 
-#define VGAMAPMASK(x) asm{cli;mov dx,SC_INDEX;mov al,SC_MAPMASK;mov ah,x;out dx,ax;sti;}
-#define VGAREADMAP(x) asm{cli;mov dx,GC_INDEX;mov al,GC_READMAP;mov ah,x;out dx,ax;sti;}
+#define VGAMAPMASK(x) {PC_Cli();outport(SC_INDEX,SC_MAPMASK+(x)*256);PC_Popf();}
+#define VGAREADMAP(x) {PC_Cli();outport(GC_INDEX,GC_READMAP+(x)*256);PC_Popf();}
 
 
 void VL_Startup (void);
@@ -127,6 +119,9 @@ void VL_SetLineWidth (unsigned width);
 void VL_SetSplitScreen (int linenum);
 
 void VL_WaitVBL (int vbls);
+void VL_SetCRTC (int crtc);			// SDL port: prototypes (ID_VL_A.ASM)
+int  VL_VideoID (void);
+void VL_LatchToScreen (unsigned source, int width, int height, int x, int y);
 void VL_CrtcStart (int crtc);
 void VL_SetScreen (int crtc, int pelpan);
 

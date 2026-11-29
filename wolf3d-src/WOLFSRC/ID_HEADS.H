@@ -1,20 +1,11 @@
 // ID_GLOB.H
 
 
-#include <ALLOC.H>
-#include <CTYPE.H>
-#include <DOS.H>
-#include <ERRNO.H>
-#include <FCNTL.H>
-#include <IO.H>
-#include <MEM.H>
-#include <PROCESS.H>
-#include <STDIO.H>
-#include <STDLIB.H>
-#include <STRING.H>
-#include <SYS\STAT.H>
-#include <VALUES.H>
-#include <DIR.H>
+// SDL port: what Borland C and DOS provided (sdl/port.h)
+#include "port.h"
+// SDL port: Borland's long was 32 bits; LP64 long is 64.  Every long in
+// id's code (file formats, fixed point, sizes) means 32 bits.
+#define long int
 #define __ID_GLOB__
 #include "VERSION.H"
 
@@ -67,8 +58,8 @@ extern	char		far signon;
 
 typedef	enum	{false,true}	boolean;
 typedef	unsigned	char		byte;
-typedef	unsigned	int			word;
-typedef	unsigned	long		longword;
+typedef	unsigned	short		word;	// SDL port: 16 bit (was unsigned int)
+typedef	unsigned	int			longword;	// SDL port: 32 bit
 typedef	byte *					Ptr;
 
 typedef	struct

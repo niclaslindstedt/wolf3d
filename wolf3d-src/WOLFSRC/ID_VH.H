@@ -33,14 +33,14 @@ typedef	struct
 
 typedef struct
 {
-	int width,height;
+	short width,height;		// SDL port: 16 bit, as in VGAGRAPH (was int)
 } pictabletype;
 
 
 typedef struct
 {
-	int height;
-	int location[256];
+	short height;			// SDL port: 16 bit, as in VGAGRAPH (was int)
+	short location[256];
 	char width[256];
 } fontstruct;
 
@@ -63,6 +63,7 @@ extern	int	px,py;
 void VW_InitDoubleBuffer (void);
 int	 VW_MarkUpdateBlock (int x1, int y1, int x2, int y2);
 void VW_UpdateScreen (void);
+void VH_UpdateScreen (void);		// SDL port: prototype (ID_VH_A.ASM)
 
 //
 // mode independant routines

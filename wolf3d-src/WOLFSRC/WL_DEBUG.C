@@ -2,7 +2,7 @@
 
 #include "WL_DEF.H"
 #pragma hdrstop
-#include <BIOS.H>
+// SDL port: <BIOS.H> is not used
 
 /*
 =============================================================================
@@ -165,11 +165,10 @@ void PicturePause (void)
 	MM_GetPtr (&buffer,64000);
 	for (p=0;p<4;p++)
 	{
-	   src = MK_FP(0xa000,displayofs);
 	   dest = (byte far *)buffer+p;
 	   VGAREADMAP(p);
 	   for (x=0;x<16000;x++,dest+=4)
-		   *dest = *src++;
+		   *dest = VGA_Read(displayofs+x);	// SDL port: was *src++ (src = MK_FP(0xa000,displayofs))
 	}
 
 
@@ -184,11 +183,17 @@ void PicturePause (void)
 	}
 #endif
 
-	asm	mov	ax,0x13
-	asm	int	0x10
+	_AX = 0x13;			// SDL port: was asm mov ax,0x13 / int 0x10
+	geninterrupt(0x10);
 
-	dest = MK_FP(0xa000,0);
-	_fmemcpy (dest,buffer,64000);
+	// SDL port: was _fmemcpy (MK_FP(0xa000,0),buffer,64000): in mode 13h
+	// (chain 4) byte x goes to plane x&3
+	for (x=0;x<64000;x++)
+	{
+		VGAMAPMASK(1<<(x&3));
+		VGA_Write(x>>2,((byte far *)buffer)[x]);
+	}
+	VGAMAPMASK(15);
 
 	VL_SetPalette (&gamepal);
 
@@ -281,7 +286,8 @@ static	char	buf[10];
 				bufferofs += 32*SCREENWIDTH;
 				postx = 128;
 				postwidth = 1;
-				postsource = ((long)((unsigned)addr))<<16;
+				postsourcepage = addr;	// SDL port: was postsource = ((long)((unsigned)addr))<<16
+				postsource = 0;
 				for (x=0;x<64;x++,postx++,postsource+=64)
 				{
 					wallheight[postx] = 256;
@@ -314,7 +320,7 @@ static	char	buf[10];
 			}
 			else
 			{
-				byte far *dp = (byte far *)MK_FP(addr,0);
+				byte far *dp = (byte far *)addr;	// SDL port: was MK_FP(addr,0)
 				for (j = 0;j < NumDigi;j++)
 				{
 					k = (DigiList[(j * 2) + 1] + (PMPageSize - 1)) / PMPageSize;
@@ -639,7 +645,7 @@ void OverheadRefresh (void)
 				break;
 #endif
 			case actoratview:
-				tile = (unsigned)actorat[x][y];
+				tile = (uintptr_t)actorat[x][y];
 				break;
 			}
 

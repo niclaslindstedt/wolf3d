@@ -42,8 +42,9 @@
 //	Internal variables
 #define	ConfigVersion	1
 
-static	char		*ParmStrings[] = {"TEDLEVEL","NOWAIT"},
-					*ParmStrings2[] = {"COMP","NOCOMP"};
+// SDL port: terminated with "" (US_CheckParm read on into whatever followed)
+static	char		*ParmStrings[] = {"TEDLEVEL","NOWAIT",""},
+					*ParmStrings2[] = {"COMP","NOCOMP",""};
 static	boolean		US_Started;
 
 		boolean		Button0,Button1,
@@ -121,7 +122,7 @@ static	WindowRec	wr;
 	VW_UpdateScreen();
 	IN_ClearKeysDown();
 
-asm	sti	// Let the keyboard interrupts come through
+// SDL port: asm sti (interrupts are never off here)	// Let the keyboard interrupts come through
 
 	while (true)
 	{
@@ -289,6 +290,13 @@ US_Print(char far *s)
 {
 	char	c,far *se;
 	word	w,h;
+	char	copy[2048];
+
+	// SDL port: the string is cut at each newline in place; string literals
+	// are read-only now, so work on a copy
+	strncpy(copy,s,sizeof(copy)-1);
+	copy[sizeof(copy)-1] = 0;
+	s = copy;
 
 	while (*s)
 	{
@@ -411,6 +419,13 @@ void
 US_CPrint(char far *s)
 {
 	char	c,far *se;
+	char	copy[2048];
+
+	// SDL port: the string is cut at each newline in place; string literals
+	// are read-only now, so work on a copy
+	strncpy(copy,s,sizeof(copy)-1);
+	copy[sizeof(copy)-1] = 0;
+	s = copy;
 
 	while (*s)
 	{
@@ -604,15 +619,14 @@ US_LineInput(int x,int y,char *buf,char *def,boolean escok,
 		if (cursorvis)
 			USL_XORICursor(x,y,s,cursor);
 
-	asm	pushf
-	asm	cli
+		PC_Cli();		// SDL port: asm pushf / cli
 
 		sc = LastScan;
 		LastScan = sc_None;
 		c = LastASCII;
 		LastASCII = key_None;
 
-	asm	popf
+		PC_Popf();		// SDL port: asm popf
 
 		switch (sc)
 		{

@@ -1,7 +1,7 @@
 // WL_DRAW.C
 
 #include "WL_DEF.H"
-#include <DOS.H>
+// SDL port: <DOS.H> is sdl/port.h
 #pragma hdrstop
 
 //#define DEBUGWALLS
@@ -111,7 +111,7 @@ int		horizwall[MAXWALLTILES],vertwall[MAXWALLTILES];
 */
 
 
-void AsmRefresh (void);			// in WL_DR_A.ASM
+void AsmRefresh (void);			// in WL_DR_A.ASM (SDL port: sdl/wl_dr_a.c)
 
 /*
 ============================================================================
@@ -140,44 +140,27 @@ void AsmRefresh (void);			// in WL_DR_A.ASM
 
 fixed FixedByFrac (fixed a, fixed b)
 {
-//
-// setup
-//
-asm	mov	si,[WORD PTR b+2]	// sign of result = sign of fraction
+	// SDL port: the assembly in C.  b is a signed magnitude fraction: the
+	// sign in bit 31, the fraction in the low word (bits 16-30 ignored)
+	unsigned long	ua,result;
+	int				negative;
 
-asm	mov	ax,[WORD PTR a]
-asm	mov	cx,[WORD PTR a+2]
+	negative = (b & 0x80000000) != 0;	// sign of result = sign of fraction
+	if (a < 0)
+	{
+		ua = 0 - (unsigned long)a;
+		negative ^= 1;					// toggle sign of result
+	}
+	else
+		ua = a;
 
-asm	or	cx,cx
-asm	jns	aok:				// negative?
-asm	neg	cx
-asm	neg	ax
-asm	sbb	cx,0
-asm	xor	si,0x8000			// toggle sign of result
-aok:
+	// multiply cx:ax by bx: fraction*fraction, units*fraction
+	result = (unsigned long)(((uint64_t)ua * (word)b) >> 16);
 
-//
-// multiply  cx:ax by bx
-//
-asm	mov	bx,[WORD PTR b]
-asm	mul	bx					// fraction*fraction
-asm	mov	di,dx				// di is low word of result
-asm	mov	ax,cx				//
-asm	mul	bx					// units*fraction
-asm add	ax,di
-asm	adc	dx,0
-
-//
-// put result dx:ax in 2's complement
-//
-asm	test	si,0x8000		// is the result negative?
-asm	jz	ansok:
-asm	neg	dx
-asm	neg	ax
-asm	sbb	dx,0
-
-ansok:;
-
+	// put result dx:ax in 2's complement
+	if (negative)
+		result = 0 - result;
+	return (fixed)result;
 }
 
 #pragma warn +rvl
@@ -252,13 +235,15 @@ void TransformActor (objtype *ob)
 //
 // calculate height (heightnumerator/(nx>>8))
 //
-	asm	mov	ax,[WORD PTR heightnumerator]
-	asm	mov	dx,[WORD PTR heightnumerator+2]
-	asm	idiv	[WORD PTR nx+1]			// nx>>8
-	asm	mov	[WORD PTR temp],ax
-	asm	mov	[WORD PTR temp+2],dx
+	// SDL port: asm idiv [WORD PTR nx+1]: dx:ax / 16 bit (nx>>8); the
+	// quotient in the low word of temp, the remainder in the high word
+	{
+		short	divisor = (short)(nx >> 8);
+		temp = (word)(short)(heightnumerator / divisor)
+			| ((long)(word)(short)(heightnumerator % divisor) << 16);
+	}
 
-	ob->viewheight = temp;
+	ob->viewheight = (word)temp;	// SDL port: viewheight was 16 bits
 }
 
 //==========================================================================
@@ -325,13 +310,15 @@ boolean TransformTile (int tx, int ty, int *dispx, int *dispheight)
 //
 // calculate height (heightnumerator/(nx>>8))
 //
-	asm	mov	ax,[WORD PTR heightnumerator]
-	asm	mov	dx,[WORD PTR heightnumerator+2]
-	asm	idiv	[WORD PTR nx+1]			// nx>>8
-	asm	mov	[WORD PTR temp],ax
-	asm	mov	[WORD PTR temp+2],dx
+	// SDL port: asm idiv [WORD PTR nx+1]: dx:ax / 16 bit (nx>>8); the
+	// quotient in the low word of temp, the remainder in the high word
+	{
+		short	divisor = (short)(nx >> 8);
+		temp = (word)(short)(heightnumerator / divisor)
+			| ((long)(word)(short)(heightnumerator % divisor) << 16);
+	}
 
-	*dispheight = temp;
+	*dispheight = (short)temp;	// SDL port: an int was 16 bits
 
 //
 // see if it should be grabbed
@@ -377,9 +364,8 @@ int	CalcHeight (void)
 	if (nx<mindist)
 		nx=mindist;			// don't let divide overflow
 
-	asm	mov	ax,[WORD PTR heightnumerator]
-	asm	mov	dx,[WORD PTR heightnumerator+2]
-	asm	idiv	[WORD PTR nx+1]			// nx>>8
+	// SDL port: asm idiv [WORD PTR nx+1] (nx>>8), quotient returned in ax
+	return (short)(heightnumerator / (short)(nx >> 8));
 }
 
 
@@ -394,67 +380,50 @@ int	CalcHeight (void)
 */
 
 long		postsource;
+byte		*postsourcepage;	// SDL port: the segment half of postsource (a far pointer)
 unsigned	postx;
 unsigned	postwidth;
 
 void	near ScalePost (void)		// VGA version
 {
-	asm	mov	ax,SCREENSEG
-	asm	mov	es,ax
+	// SDL port: the assembly in C
+	int			bp;
+	unsigned	bx,di;
+	byte		mask;
 
-	asm	mov	bx,[postx]
-	asm	shl	bx,1
-	asm	mov	bp,WORD PTR [wallheight+bx]		// fractional height (low 3 bits frac)
-	asm	and	bp,0xfff8				// bp = heightscaler*4
-	asm	shr	bp,1
-	asm	cmp	bp,[maxscaleshl2]
-	asm	jle	heightok
-	asm	mov	bp,[maxscaleshl2]
-heightok:
-	asm	add	bp,OFFSET fullscalefarcall
+	bp = (wallheight[postx] & 0xfff8) >> 1;	// fractional height (low 3 bits frac)
+	if (bp > maxscaleshl2)
+		bp = maxscaleshl2;
 	//
 	// scale a byte wide strip of wall
 	//
-	asm	mov	bx,[postx]
-	asm	mov	di,bx
-	asm	shr	di,2						// X in bytes
-	asm	add	di,[bufferofs]
+	bx = postx;
+	di = (bx >> 2) + bufferofs;				// X in bytes
+	bx = (bx & 3)*8 + postwidth;			// bx = pixel*8+pixwidth
 
-	asm	and	bx,3
-	asm	shl	bx,3						// bx = pixel*8+pixwidth
-	asm	add	bx,[postwidth]
+	mask = ((byte *)mapmasks1)[bx-1];		// -1 because no widths of 0
+	outportb(SC_INDEX+1,mask);				// set bit mask register
+	SDL_CallScaler(fullscalefarcall[bp>>2],-1,postsourcepage+(word)postsource,di);	// scale the line of pixels
 
-	asm	mov	al,BYTE PTR [mapmasks1-1+bx]	// -1 because no widths of 0
-	asm	mov	dx,SC_INDEX+1
-	asm	out	dx,al						// set bit mask register
-	asm	lds	si,DWORD PTR [postsource]
-	asm	call DWORD PTR [bp]				// scale the line of pixels
-
-	asm	mov	al,BYTE PTR [ss:mapmasks2-1+bx]   // -1 because no widths of 0
-	asm	or	al,al
-	asm	jz	nomore
-
+	mask = ((byte *)mapmasks2)[bx-1];		// -1 because no widths of 0
+	if (!mask)
+		return;
 	//
 	// draw a second byte for vertical strips that cross two bytes
 	//
-	asm	inc	di
-	asm	out	dx,al						// set bit mask register
-	asm	call DWORD PTR [bp]				// scale the line of pixels
+	di++;
+	outportb(SC_INDEX+1,mask);
+	SDL_CallScaler(fullscalefarcall[bp>>2],-1,postsourcepage+(word)postsource,di);
 
-	asm	mov	al,BYTE PTR [ss:mapmasks3-1+bx]	// -1 because no widths of 0
-	asm	or	al,al
-	asm	jz	nomore
+	mask = ((byte *)mapmasks3)[bx-1];		// -1 because no widths of 0
+	if (!mask)
+		return;
 	//
 	// draw a third byte for vertical strips that cross three bytes
 	//
-	asm	inc	di
-	asm	out	dx,al						// set bit mask register
-	asm	call DWORD PTR [bp]				// scale the line of pixels
-
-
-nomore:
-	asm	mov	ax,ss
-	asm	mov	ds,ax
+	di++;
+	outportb(SC_INDEX+1,mask);
+	SDL_CallScaler(fullscalefarcall[bp>>2],-1,postsourcepage+(word)postsource,di);
 }
 
 void  FarScalePost (void)				// just so other files can call
@@ -490,7 +459,7 @@ void HitVertWall (void)
 	if (lastside==1 && lastintercept == xtile && lasttilehit == tilehit)
 	{
 		// in the same wall type as last time, so check for optimized draw
-		if (texture == (unsigned)postsource)
+		if (texture == (word)postsource)	// SDL port: (unsigned) was 16 bits
 		{
 		// wide scale
 			postwidth++;
@@ -500,7 +469,7 @@ void HitVertWall (void)
 		else
 		{
 			ScalePost ();
-			(unsigned)postsource = texture;
+			postsource = (postsource & ~0xffffl) | texture;	// SDL port: was (unsigned)postsource = texture
 			postwidth = 1;
 			postx = pixx;
 		}
@@ -529,8 +498,8 @@ void HitVertWall (void)
 		else
 			wallpic = vertwall[tilehit];
 
-		*( ((unsigned *)&postsource)+1) = (unsigned)PM_GetPage(wallpic);
-		(unsigned)postsource = texture;
+		postsourcepage = PM_GetPage(wallpic);	// SDL port: was *(((unsigned *)&postsource)+1) = segment
+		postsource = (postsource & ~0xffffl) | texture;	// SDL port: was (unsigned)postsource = texture
 
 	}
 }
@@ -562,7 +531,7 @@ void HitHorizWall (void)
 	if (lastside==0 && lastintercept == ytile && lasttilehit == tilehit)
 	{
 		// in the same wall type as last time, so check for optimized draw
-		if (texture == (unsigned)postsource)
+		if (texture == (word)postsource)	// SDL port: (unsigned) was 16 bits
 		{
 		// wide scale
 			postwidth++;
@@ -572,7 +541,7 @@ void HitHorizWall (void)
 		else
 		{
 			ScalePost ();
-			(unsigned)postsource = texture;
+			postsource = (postsource & ~0xffffl) | texture;	// SDL port: was (unsigned)postsource = texture
 			postwidth = 1;
 			postx = pixx;
 		}
@@ -601,8 +570,8 @@ void HitHorizWall (void)
 		else
 			wallpic = horizwall[tilehit];
 
-		*( ((unsigned *)&postsource)+1) = (unsigned)PM_GetPage(wallpic);
-		(unsigned)postsource = texture;
+		postsourcepage = PM_GetPage(wallpic);	// SDL port: was *(((unsigned *)&postsource)+1) = segment
+		postsource = (postsource & ~0xffffl) | texture;	// SDL port: was (unsigned)postsource = texture
 	}
 
 }
@@ -629,7 +598,7 @@ void HitHorizDoor (void)
 	if (lasttilehit == tilehit)
 	{
 	// in the same door as last time, so check for optimized draw
-		if (texture == (unsigned)postsource)
+		if (texture == (word)postsource)	// SDL port: (unsigned) was 16 bits
 		{
 		// wide scale
 			postwidth++;
@@ -639,7 +608,7 @@ void HitHorizDoor (void)
 		else
 		{
 			ScalePost ();
-			(unsigned)postsource = texture;
+			postsource = (postsource & ~0xffffl) | texture;	// SDL port: was (unsigned)postsource = texture
 			postwidth = 1;
 			postx = pixx;
 		}
@@ -670,8 +639,8 @@ void HitHorizDoor (void)
 			break;
 		}
 
-		*( ((unsigned *)&postsource)+1) = (unsigned)PM_GetPage(doorpage);
-		(unsigned)postsource = texture;
+		postsourcepage = PM_GetPage(doorpage);	// SDL port: was *(((unsigned *)&postsource)+1) = segment
+		postsource = (postsource & ~0xffffl) | texture;	// SDL port: was (unsigned)postsource = texture
 	}
 }
 
@@ -697,7 +666,7 @@ void HitVertDoor (void)
 	if (lasttilehit == tilehit)
 	{
 	// in the same door as last time, so check for optimized draw
-		if (texture == (unsigned)postsource)
+		if (texture == (word)postsource)	// SDL port: (unsigned) was 16 bits
 		{
 		// wide scale
 			postwidth++;
@@ -707,7 +676,7 @@ void HitVertDoor (void)
 		else
 		{
 			ScalePost ();
-			(unsigned)postsource = texture;
+			postsource = (postsource & ~0xffffl) | texture;	// SDL port: was (unsigned)postsource = texture
 			postwidth = 1;
 			postx = pixx;
 		}
@@ -738,8 +707,8 @@ void HitVertDoor (void)
 			break;
 		}
 
-		*( ((unsigned *)&postsource)+1) = (unsigned)PM_GetPage(doorpage+1);
-		(unsigned)postsource = texture;
+		postsourcepage = PM_GetPage(doorpage+1);	// SDL port: was *(((unsigned *)&postsource)+1) = segment
+		postsource = (postsource & ~0xffffl) | texture;	// SDL port: was (unsigned)postsource = texture
 	}
 }
 
@@ -776,7 +745,7 @@ void HitHorizPWall (void)
 	if (lasttilehit == tilehit)
 	{
 		// in the same wall type as last time, so check for optimized draw
-		if (texture == (unsigned)postsource)
+		if (texture == (word)postsource)	// SDL port: (unsigned) was 16 bits
 		{
 		// wide scale
 			postwidth++;
@@ -786,7 +755,7 @@ void HitHorizPWall (void)
 		else
 		{
 			ScalePost ();
-			(unsigned)postsource = texture;
+			postsource = (postsource & ~0xffffl) | texture;	// SDL port: was (unsigned)postsource = texture
 			postwidth = 1;
 			postx = pixx;
 		}
@@ -803,8 +772,8 @@ void HitHorizPWall (void)
 
 		wallpic = horizwall[tilehit&63];
 
-		*( ((unsigned *)&postsource)+1) = (unsigned)PM_GetPage(wallpic);
-		(unsigned)postsource = texture;
+		postsourcepage = PM_GetPage(wallpic);	// SDL port: was *(((unsigned *)&postsource)+1) = segment
+		postsource = (postsource & ~0xffffl) | texture;	// SDL port: was (unsigned)postsource = texture
 	}
 
 }
@@ -840,7 +809,7 @@ void HitVertPWall (void)
 	if (lasttilehit == tilehit)
 	{
 		// in the same wall type as last time, so check for optimized draw
-		if (texture == (unsigned)postsource)
+		if (texture == (word)postsource)	// SDL port: (unsigned) was 16 bits
 		{
 		// wide scale
 			postwidth++;
@@ -850,7 +819,7 @@ void HitVertPWall (void)
 		else
 		{
 			ScalePost ();
-			(unsigned)postsource = texture;
+			postsource = (postsource & ~0xffffl) | texture;	// SDL port: was (unsigned)postsource = texture
 			postwidth = 1;
 			postx = pixx;
 		}
@@ -867,8 +836,8 @@ void HitVertPWall (void)
 
 		wallpic = vertwall[tilehit&63];
 
-		*( ((unsigned *)&postsource)+1) = (unsigned)PM_GetPage(wallpic);
-		(unsigned)postsource = texture;
+		postsourcepage = PM_GetPage(wallpic);	// SDL port: was *(((unsigned *)&postsource)+1) = segment
+		postsource = (postsource & ~0xffffl) | texture;	// SDL port: was (unsigned)postsource = texture
 	}
 
 }
@@ -969,46 +938,29 @@ unsigned vgaCeiling[]=
 
 void VGAClearScreen (void)
 {
- unsigned ceiling=vgaCeiling[gamestate.episode*10+mapon];
+	unsigned ceiling=vgaCeiling[gamestate.episode*10+mapon];
+	unsigned	di,dx,bl,bh;
 
-  //
-  // clear the screen
-  //
-asm	mov	dx,SC_INDEX
-asm	mov	ax,SC_MAPMASK+15*256	// write through all planes
-asm	out	dx,ax
+	// SDL port: the assembly in C
+	//
+	// clear the screen
+	//
+	outport(SC_INDEX,SC_MAPMASK+15*256);	// write through all planes
 
-asm	mov	dx,80
-asm	mov	ax,[viewwidth]
-asm	shr	ax,2
-asm	sub	dx,ax					// dx = 40-viewwidth/2
+	dx = 80-(viewwidth>>2);					// dx = 40-viewwidth/2
+	bl = viewwidth>>3;						// bl = viewwidth/8
+	di = bufferofs;
 
-asm	mov	bx,[viewwidth]
-asm	shr	bx,3					// bl = viewwidth/8
-asm	mov	bh,BYTE PTR [viewheight]
-asm	shr	bh,1					// half height
-
-asm	mov	es,[screenseg]
-asm	mov	di,[bufferofs]
-asm	mov	ax,[ceiling]
-
-toploop:
-asm	mov	cl,bl
-asm	rep	stosw
-asm	add	di,dx
-asm	dec	bh
-asm	jnz	toploop
-
-asm	mov	bh,BYTE PTR [viewheight]
-asm	shr	bh,1					// half height
-asm	mov	ax,0x1919
-
-bottomloop:
-asm	mov	cl,bl
-asm	rep	stosw
-asm	add	di,dx
-asm	dec	bh
-asm	jnz	bottomloop
+	for (bh = viewheight>>1;bh;bh--,di+=dx)	// half height
+	{
+		VGA_Fill(di,ceiling,bl*2);			// rep stosw
+		di += bl*2;
+	}
+	for (bh = viewheight>>1;bh;bh--,di+=dx)
+	{
+		VGA_Fill(di,0x19,bl*2);
+		di += bl*2;
+	}
 }
 
 //==========================================================================
@@ -1343,12 +1295,7 @@ void	ThreeDRefresh (void)
 //
 // clear out the traced array
 //
-asm	mov	ax,ds
-asm	mov	es,ax
-asm	mov	di,OFFSET spotvis
-asm	xor	ax,ax
-asm	mov	cx,2048							// 64*64 / 2
-asm	rep stosw
+	memset (spotvis,0,sizeof(spotvis));	// SDL port: was asm rep stosw
 
 	bufferofs += screenofs;
 
@@ -1380,15 +1327,10 @@ asm	rep stosw
 	bufferofs -= screenofs;
 	displayofs = bufferofs;
 
-	asm	cli
-	asm	mov	cx,[displayofs]
-	asm	mov	dx,3d4h		// CRTC address register
-	asm	mov	al,0ch		// start address high register
-	asm	out	dx,al
-	asm	inc	dx
-	asm	mov	al,ch
-	asm	out	dx,al   	// set the high byte
-	asm	sti
+	PC_Cli();					// SDL port: the assembly in C
+	outportb(0x3d4,0x0c);		// start address high register
+	outportb(0x3d5,displayofs >> 8);	// set the high byte
+	PC_Popf();
 
 	bufferofs += SCREENSIZE;
 	if (bufferofs > PAGE3START)

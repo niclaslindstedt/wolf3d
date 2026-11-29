@@ -56,10 +56,11 @@ boolean			JoyPadPresent;
 
 
 // 	Global variables
-		boolean		Keyboard[NumCodes];
-		boolean		Paused;
-		char		LastASCII;
-		ScanCode	LastScan;
+		// SDL port: volatile, the keyboard interrupt runs on another thread
+volatile	boolean		Keyboard[NumCodes];
+volatile	boolean		Paused;
+volatile	char		LastASCII;
+volatile	ScanCode	LastScan;
 
 		KeyboardDef	KbdDefs = {0x1d,0x38,0x47,0x48,0x49,0x4b,0x4d,0x4f,0x50,0x51};
 		JoystickDef	JoyDefs[MaxJoys];
@@ -257,59 +258,32 @@ IN_GetJoyAbs(word joy,word *xp,word *yp)
 	yb = 1 << ys;
 
 // Read the absolute joystick values
-asm		pushf				// Save some registers
-asm		push	si
-asm		push	di
-asm		cli					// Make sure an interrupt doesn't screw the timings
+	// SDL port: the assembly in C: count how long each axis bit of the game
+	// port stays set after the one-shots are triggered
+	{
+		byte	al,bl,cl;
+		word	si = 0,di = 0;
+		int		bp = MaxJoyValue;
 
-
-asm		mov		dx,0x201
-asm		in		al,dx
-asm		out		dx,al		// Clear the resistors
-
-asm		mov		ah,[xb]		// Get masks into registers
-asm		mov		ch,[yb]
-
-asm		xor		si,si		// Clear count registers
-asm		xor		di,di
-asm		xor		bh,bh		// Clear high byte of bx for later
-
-asm		push	bp			// Don't mess up stack frame
-asm		mov		bp,MaxJoyValue
-
-loop:
-asm		in		al,dx		// Get bits indicating whether all are finished
-
-asm		dec		bp			// Check bounding register
-asm		jz		done		// We have a silly value - abort
-
-asm		mov		bl,al		// Duplicate the bits
-asm		and		bl,ah		// Mask off useless bits (in [xb])
-asm		add		si,bx		// Possibly increment count register
-asm		mov		cl,bl		// Save for testing later
-
-asm		mov		bl,al
-asm		and		bl,ch		// [yb]
-asm		add		di,bx
-
-asm		add		cl,bl
-asm		jnz		loop 		// If both bits were 0, drop out
-
-done:
-asm     pop		bp
-
-asm		mov		cl,[xs]		// Get the number of bits to shift
-asm		shr		si,cl		//  and shift the count that many times
-
-asm		mov		cl,[ys]
-asm		shr		di,cl
-
-asm		mov		[x],si		// Store the values into the variables
-asm		mov		[y],di
-
-asm		pop		di
-asm		pop		si
-asm		popf				// Restore the registers
+		PC_Cli();					// Make sure an interrupt doesn't screw the timings
+		outportb(0x201,inportb(0x201));	// Clear the resistors
+		for (;;)
+		{
+			al = inportb(0x201);	// Get bits indicating whether all are finished
+			if (!--bp)
+				break;				// We have a silly value - abort
+			bl = al & xb;			// Mask off useless bits (in [xb])
+			si += bl;				// Possibly increment count register
+			cl = bl;				// Save for testing later
+			bl = al & yb;
+			di += bl;
+			if (!(byte)(cl + bl))
+				break;				// If both bits were 0, drop out
+		}
+		x = si >> xs;
+		y = di >> ys;
+		PC_Popf();
+	}
 
 	*xp = x;
 	*yp = y;
@@ -677,7 +651,7 @@ IN_ClearKeysDown(void)
 
 	LastScan = sc_None;
 	LastASCII = key_None;
-	memset (Keyboard,0,sizeof(Keyboard));
+	memset ((void *)Keyboard,0,sizeof(Keyboard));
 }
 
 

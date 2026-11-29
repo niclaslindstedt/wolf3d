@@ -11,12 +11,14 @@
 
 #define GRMODE	VGAGR
 
+#include "port.h"				// SDL port
+#define long int				// SDL port: 32 bit long (see ID_HEADS.H)
 #include "VERSION.H"
 
 typedef	enum	{false,true}	boolean;
 typedef	unsigned	char		byte;
-typedef	unsigned	int			word;
-typedef	unsigned	long		longword;
+typedef	unsigned	short		word;	// SDL port: 16 bit
+typedef	unsigned	int			longword;	// SDL port: 32 bit
 typedef	byte *					Ptr;
 
 typedef	struct

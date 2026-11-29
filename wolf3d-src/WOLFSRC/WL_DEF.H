@@ -4,8 +4,7 @@
 #define DAY		30
 
 #include "ID_HEADS.H"
-#include <MATH.H>
-#include <VALUES.H>
+// SDL port: <MATH.H>, <VALUES.H> come with ID_HEADS.H (sdl/port.h)
 
 #include "WL_MENU.H"
 
@@ -997,6 +996,7 @@ extern	int		viewangle;
 extern	fixed	viewsin,viewcos;
 
 extern	long		postsource;
+extern	byte		*postsourcepage;		// SDL port: segment of postsource
 extern	unsigned	postx;
 extern	unsigned	postwidth;
 
@@ -1064,21 +1064,23 @@ boolean	CheckSight (objtype *ob);
 
 typedef struct
 {
-	unsigned	codeofs[65];
-	unsigned	width[65];
+	word		codeofs[65];	// SDL port: 16 bit (was unsigned)
+	word		width[65];
 	byte		code[];
 }	t_compscale;
 
 typedef struct
 {
-	unsigned	leftpix,rightpix;
-	unsigned	dataofs[64];
+	word		leftpix,rightpix;	// SDL port: 16 bit, as in VSWAP (was unsigned)
+	word		dataofs[64];
 // table data after dataofs[rightpix-leftpix+1]
 }	t_compshape;
 
 
 extern	t_compscale _seg *scaledirectory[MAXSCALEHEIGHT+1];
-extern	long			fullscalefarcall[MAXSCALEHEIGHT+1];
+extern	t_compscale _seg *fullscalefarcall[MAXSCALEHEIGHT+1];	// SDL port: was long (far pointers)
+void	SDL_CallScaler (t_compscale *scaler, int entry, byte *source, unsigned dest);	// SDL port: sdl/scaler.c
+void	far BadScale (void);
 
 extern	byte		bitmasks1[8][8];
 extern	byte		bitmasks2[8][8];
@@ -1261,6 +1263,10 @@ void SpawnGift (int tilex, int tiley);
 void SpawnFat (int tilex, int tiley);
 void SpawnFakeHitler (int tilex, int tiley);
 void SpawnHitler (int tilex, int tiley);
+void	A_DeathScream (objtype *ob);	// SDL port: prototypes
+void	SpawnBJVictory (void);
+void	FreeMusic (void);
+void	PG13 (void);
 
 /*
 =============================================================================

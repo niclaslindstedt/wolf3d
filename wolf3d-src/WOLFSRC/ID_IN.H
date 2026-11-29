@@ -153,12 +153,13 @@ typedef	struct		{
 									joyMultXH,joyMultYH;
 					} JoystickDef;
 // Global variables
-extern	boolean		Keyboard[],
+extern	volatile boolean Keyboard[];	// SDL port: volatile (keyboard interrupt)
+extern	boolean
 					MousePresent,
 					JoysPresent[];
-extern	boolean		Paused;
-extern	char		LastASCII;
-extern	ScanCode	LastScan;
+extern	volatile boolean	Paused;		// SDL port: volatile
+extern	volatile char		LastASCII;
+extern	volatile ScanCode	LastScan;
 extern	KeyboardDef	KbdDefs;
 extern	JoystickDef	JoyDefs[];
 extern	ControlType	Controls[MaxPlayers];

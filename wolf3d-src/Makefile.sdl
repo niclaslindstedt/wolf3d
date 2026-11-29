@@ -1,0 +1,87 @@
+# Makefile.sdl -- SDL2 port of the Wolfenstein 3-D source (macOS and Linux).
+# Not part of id's release.  Built from the top level Makefile:
+#   make -f Makefile.sdl [CC=clang|gcc] [INSTALLDIR=..] [install|clean]
+
+UNAME   := $(shell uname -s)
+ifeq ($(UNAME),Darwin)
+PLAT    := darwin
+else
+PLAT    := linux
+endif
+
+CC         ?= cc
+# apogee: Apogee's v1.4 data (Read This!, F1 help); gt: GT / id / Activision v1.4
+WOLF_VERSION ?= apogee
+BUILD      := build-$(PLAT)
+INSTALLDIR ?= ..
+SDL_CFLAGS := $(shell sdl2-config --cflags)
+SDL_LIBS   := $(shell sdl2-config --libs)
+
+# id's code assumed Borland C: 16 bit int and 32 bit long with wrap-around
+# arithmetic.  long is mapped to int in ID_HEADS.H; signed overflow wraps.
+COMMON  := -O2 -g -fno-strict-aliasing -fwrapv -fcommon -ffp-contract=off -std=gnu99 \
+           -Isdl -IWOLFSRC $(SDL_CFLAGS)
+ifeq ($(WOLF_VERSION),apogee)
+COMMON  += -DWOLF_APOGEE
+endif
+IDWARN  := -w -Wno-error=incompatible-function-pointer-types -Wno-error=incompatible-pointer-types -Wno-error=int-conversion
+PORTWARN:= -Wall -Wno-unused-parameter -Wno-missing-braces -Wno-pointer-sign -Wno-missing-declarations
+ifeq ($(PLAT),linux)
+COMMON  += -D_GNU_SOURCE
+LIBS    := $(SDL_LIBS) -lm -lpthread
+else
+LIBS    := $(SDL_LIBS) -lm
+endif
+
+ID_SRC  := ID_CA ID_IN ID_SD ID_US_1 ID_VH ID_VL \
+           WL_ACT1 WL_ACT2 WL_AGENT WL_DEBUG WL_DRAW WL_GAME WL_INTER WL_MAIN \
+           WL_MENU WL_PLAY WL_SCALE WL_STATE WL_TEXT
+PORT_ID := scaler id_mm id_pm id_vl_a id_vh_a id_sd_a id_us_a wl_dr_a wl_asm agent
+PORT    := sys_sdl pc snd_sdl opl3
+
+OBJS    := $(ID_SRC:%=$(BUILD)/%.o) $(PORT_ID:%=$(BUILD)/%.o) $(PORT:%=$(BUILD)/%.o) \
+           $(BUILD)/gamepal.o $(BUILD)/signon.o
+
+all: $(BUILD)/wolf3d
+
+$(BUILD)/wolf3d: $(OBJS)
+	$(CC) -o $@ $(OBJS) $(LIBS)
+
+$(BUILD)/%.o: WOLFSRC/%.C WOLFSRC/*.H sdl/port.h $(BUILD)/version-$(WOLF_VERSION) | $(BUILD)
+	$(CC) -x c $(COMMON) $(IDWARN) -c -o $@ $<
+
+# port files that include id's headers
+$(PORT_ID:%=$(BUILD)/%.o): $(BUILD)/%.o: sdl/%.c WOLFSRC/*.H sdl/*.h $(BUILD)/version-$(WOLF_VERSION) | $(BUILD)
+	$(CC) $(COMMON) $(PORTWARN) -Wno-unused-variable -c -o $@ $<
+
+$(PORT:%=$(BUILD)/%.o): $(BUILD)/%.o: sdl/%.c sdl/*.h | $(BUILD)
+	$(CC) $(COMMON) $(PORTWARN) -c -o $@ $<
+
+# the palette and the signon screen are linked in from id's OBJ files
+$(BUILD)/obj2c: sdl/obj2c.c | $(BUILD)
+	$(CC) -O2 -o $@ $<
+
+$(BUILD)/gamepal.c: WOLFSRC/OBJ/GAMEPAL.OBJ $(BUILD)/obj2c
+	$(BUILD)/obj2c $< > $@
+
+$(BUILD)/signon.c: WOLFSRC/OBJ/SIGNON.OBJ $(BUILD)/obj2c
+	$(BUILD)/obj2c $< > $@
+
+$(BUILD)/gamepal.o $(BUILD)/signon.o: $(BUILD)/%.o: $(BUILD)/%.c
+	$(CC) -O2 -c -o $@ $<
+
+$(BUILD):
+	mkdir -p $(BUILD)
+
+# rebuild everything when WOLF_VERSION changes
+$(BUILD)/version-$(WOLF_VERSION): | $(BUILD)
+	rm -f $(BUILD)/version-*
+	touch $@
+
+install: $(BUILD)/wolf3d
+	cp $(BUILD)/wolf3d $(INSTALLDIR)/wolf3d
+
+clean:
+	rm -rf $(BUILD)
+
+.PHONY: all install clean

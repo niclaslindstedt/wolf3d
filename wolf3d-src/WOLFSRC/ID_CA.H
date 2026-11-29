@@ -8,13 +8,15 @@
 
 //===========================================================================
 
+#pragma pack(push,1)	// SDL port: GAMEMAPS layout
 typedef	struct
 {
 	long		planestart[3];
-	unsigned	planelength[3];
-	unsigned	width,height;
+	word		planelength[3];		// SDL port: 16 bit, as in GAMEMAPS (was unsigned)
+	word		width,height;
 	char		name[16];
 } maptype;
+#pragma pack(pop)
 
 //===========================================================================
 
@@ -23,7 +25,7 @@ extern	char		audioname[13];
 extern	byte 		_seg	*tinf;
 extern	int			mapon;
 
-extern	unsigned	_seg	*mapsegs[MAPPLANES];
+extern	word	_seg	*mapsegs[MAPPLANES];
 extern	maptype		_seg	*mapheaderseg[NUMMAPS];
 extern	byte		_seg	*audiosegs[NUMSNDCHUNKS];
 extern	void		_seg	*grsegs[NUMCHUNKS];
@@ -70,10 +72,10 @@ boolean CA_ReadFile (char *filename, memptr *ptr);
 boolean CA_LoadFile (char *filename, memptr *ptr);
 boolean CA_WriteFile (char *filename, void far *ptr, long length);
 
-long CA_RLEWCompress (unsigned huge *source, long length, unsigned huge *dest,
+long CA_RLEWCompress (word huge *source, long length, word huge *dest,
   unsigned rlewtag);
 
-void CA_RLEWexpand (unsigned huge *source, unsigned huge *dest,long length,
+void CA_RLEWexpand (word huge *source, word huge *dest,long length,
   unsigned rlewtag);
 
 void CA_Startup (void);

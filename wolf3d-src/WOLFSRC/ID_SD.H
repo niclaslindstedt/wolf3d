@@ -26,6 +26,7 @@ typedef	enum	{
 typedef	enum	{
 					sds_Off,sds_PC,sds_SoundSource,sds_SoundBlaster
 				}	SDSMode;
+#pragma pack(push,1)		// SDL port: the sound chunks' layout on disk
 typedef	struct
 		{
 			longword	length;
@@ -131,6 +132,7 @@ typedef	struct
 			byte		block,
 						data[1];
 		} AdLibSound;
+#pragma pack(pop)
 
 //
 //	Sequencing stuff
@@ -195,9 +197,9 @@ extern	boolean		AdLibPresent,
 extern	SDMode		SoundMode;
 extern	SDSMode		DigiMode;
 extern	SMMode		MusicMode;
-extern	boolean		DigiPlaying;
+extern	volatile boolean	DigiPlaying;	// SDL port: volatile
 extern	int			DigiMap[];
-extern	longword	TimeCount;					// Global time in ticks
+extern	volatile longword	TimeCount;			// Global time in ticks (SDL port: volatile)
 
 // Function prototypes
 extern	void	SD_Startup(void),

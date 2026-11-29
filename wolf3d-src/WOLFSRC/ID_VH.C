@@ -41,12 +41,13 @@ void VW_DrawPropString (char far *string)
 {
 	fontstruct	far	*font;
 	int		width,step,height,i;
-	byte	far *source, far *dest, far *origdest;
+	byte	far *source;
+	unsigned	dest,origdest,di;	// SDL port: offsets in video memory (were byte far *)
 	byte	ch,mask;
 
 	font = (fontstruct far *)grsegs[STARTFONT+fontnumber];
 	height = bufferheight = font->height;
-	dest = origdest = MK_FP(SCREENSEG,bufferofs+ylookup[py]+(px>>2));
+	dest = origdest = bufferofs+ylookup[py]+(px>>2);
 	mask = 1<<(px&3);
 
 
@@ -58,25 +59,11 @@ void VW_DrawPropString (char far *string)
 		{
 			VGAMAPMASK(mask);
 
-asm	mov	ah,[BYTE PTR fontcolor]
-asm	mov	bx,[step]
-asm	mov	cx,[height]
-asm	mov	dx,[linewidth]
-asm	lds	si,[source]
-asm	les	di,[dest]
-
-vertloop:
-asm	mov	al,[si]
-asm	or	al,al
-asm	je	next
-asm	mov	[es:di],ah			// draw color
-
-next:
-asm	add	si,bx
-asm	add	di,dx
-asm	loop	vertloop
-asm	mov	ax,ss
-asm	mov	ds,ax
+			// SDL port: the assembly in C
+			di = dest;
+			for (i=0;i<height;i++,di+=linewidth)
+				if (source[i*step])
+					VGA_Write(di,fontcolor);		// draw color
 
 			source++;
 			px++;
@@ -97,12 +84,13 @@ void VW_DrawColorPropString (char far *string)
 {
 	fontstruct	far	*font;
 	int		width,step,height,i;
-	byte	far *source, far *dest, far *origdest;
+	byte	far *source;
+	unsigned	dest,origdest,di;	// SDL port: offsets in video memory (were byte far *)
 	byte	ch,mask;
 
 	font = (fontstruct far *)grsegs[STARTFONT+fontnumber];
 	height = bufferheight = font->height;
-	dest = origdest = MK_FP(SCREENSEG,bufferofs+ylookup[py]+(px>>2));
+	dest = origdest = bufferofs+ylookup[py]+(px>>2);
 	mask = 1<<(px&3);
 
 
@@ -114,32 +102,19 @@ void VW_DrawColorPropString (char far *string)
 		{
 			VGAMAPMASK(mask);
 
-asm	mov	ah,[BYTE PTR fontcolor]
-asm	mov	bx,[step]
-asm	mov	cx,[height]
-asm	mov	dx,[linewidth]
-asm	lds	si,[source]
-asm	les	di,[dest]
-
-vertloop:
-asm	mov	al,[si]
-asm	or	al,al
-asm	je	next
-asm	mov	[es:di],ah			// draw color
-
-next:
-asm	add	si,bx
-asm	add	di,dx
-
-asm rcr cx,1				// inc font color
-asm jc  cont
-asm	inc ah
-
-cont:
-asm rcl cx,1
-asm	loop	vertloop
-asm	mov	ax,ss
-asm	mov	ds,ax
+			// SDL port: the assembly in C; the color goes up every
+			// other line (when the remaining count cx is even)
+			{
+				byte color = fontcolor;
+				di = dest;
+				for (i=height;i>0;i--,di+=linewidth)
+				{
+					if (source[(height-i)*step])
+						VGA_Write(di,color);		// draw color
+					if (!(i & 1))
+						color++;					// inc font color
+				}
+			}
 
 			source++;
 			px++;
@@ -180,7 +155,7 @@ void VL_MungePic (byte far *source, unsigned width, unsigned height)
 //
 // copy the pic to a temp buffer
 //
-	MM_GetPtr (&(memptr)temp,size);
+	MM_GetPtr ((memptr *)&temp,size);
 	_fmemcpy (temp,source,size);
 
 //
@@ -200,7 +175,7 @@ void VL_MungePic (byte far *source, unsigned width, unsigned height)
 		}
 	}
 
-	MM_FreePtr (&(memptr)temp);
+	MM_FreePtr ((memptr *)&temp);
 }
 
 void VWL_MeasureString (char far *string, word *width, word *height
@@ -490,33 +465,21 @@ boolean FizzleFade (unsigned source, unsigned dest,
 		if (abortable && IN_CheckAck () )
 			return true;
 
-		asm	mov	es,[screenseg]
-
 		for (p=0;p<pixperframe;p++)
 		{
+			// SDL port: the assembly in C
 			//
 			// seperate random value into x/y pair
 			//
-			asm	mov	ax,[WORD PTR rndval]
-			asm	mov	dx,[WORD PTR rndval+2]
-			asm	mov	bx,ax
-			asm	dec	bl
-			asm	mov	[BYTE PTR y],bl			// low 8 bits - 1 = y xoordinate
-			asm	mov	bx,ax
-			asm	mov	cx,dx
-			asm	mov	[BYTE PTR x],ah			// next 9 bits = x xoordinate
-			asm	mov	[BYTE PTR x+1],dl
+			y = (y & 0xff00) | (byte)((rndval & 0xff) - 1);	// low 8 bits - 1 = y xoordinate
+			x = (rndval >> 8) & 0xffff;		// next 9 bits = x xoordinate
 			//
 			// advance to next random element
 			//
-			asm	shr	dx,1
-			asm	rcr	ax,1
-			asm	jnc	noxor
-			asm	xor	dx,0x0001
-			asm	xor	ax,0x2000
-noxor:
-			asm	mov	[WORD PTR rndval],ax
-			asm	mov	[WORD PTR rndval+2],dx
+			if (rndval & 1)
+				rndval = ((unsigned long)rndval >> 1) ^ 0x00012000;
+			else
+				rndval = (unsigned long)rndval >> 1;
 
 			if (x>width || y>height)
 				continue;
@@ -530,10 +493,7 @@ noxor:
 			mask = maskb[mask];
 			VGAMAPMASK(mask);
 
-			asm	mov	di,[drawofs]
-			asm	mov	al,[es:di]
-			asm add	di,[pagedelta]
-			asm	mov	[es:di],al
+			VGA_Write(drawofs+pagedelta,VGA_Read(drawofs));	// SDL port: was asm
 
 			if (rndval == 1)		// entire sequence has been completed
 				return false;
