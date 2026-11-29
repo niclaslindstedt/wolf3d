@@ -24,7 +24,11 @@ COMMON  := -O2 -g -fno-strict-aliasing -fwrapv -fcommon -ffp-contract=off -std=g
 ifeq ($(WOLF_VERSION),apogee)
 COMMON  += -DWOLF_APOGEE
 endif
-IDWARN  := -w -Wno-error=incompatible-function-pointer-types -Wno-error=incompatible-pointer-types -Wno-error=int-conversion
+# K&R-era code: pointer type mismatches stay warnings (hidden), as in 1992
+IDWARN  := -w -Wno-error=incompatible-pointer-types -Wno-error=int-conversion
+ifneq ($(shell $(CC) --version 2>/dev/null | grep -c clang),0)
+IDWARN  += -Wno-error=incompatible-function-pointer-types
+endif
 PORTWARN:= -Wall -Wno-unused-parameter -Wno-missing-braces -Wno-pointer-sign -Wno-missing-declarations
 ifeq ($(PLAT),linux)
 COMMON  += -D_GNU_SOURCE
