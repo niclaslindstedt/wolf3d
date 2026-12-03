@@ -258,6 +258,9 @@ Mechanical (all files):
 - `ID_US_1.C`: `ParmStrings`/`ParmStrings2` get the `""` terminator `US_CheckParm` needs (it read
   into whatever followed); `US_Print`/`US_CPrint` cut lines in a copy of the string (they wrote
   into string literals, which are read-only now).
+- `WL_MAIN.C:Quit` treats `Quit (NULL)` (menu quit, `-tedlevel` end, debug keys) as `""`: it read
+  `*error`, which in DOS was DS:0, kept zero by Borland's startup code; here it was a NULL
+  dereference (segmentation fault on quit).
 - `ID_VL.C:VL_MaskedToScreen` (unused) initialises `mask` like `VL_MemToScreen` (it was
   uninitialised).
 

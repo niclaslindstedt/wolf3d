@@ -1441,6 +1441,12 @@ void Quit (char *error)
 	if (virtualreality)
 		geninterrupt(0x61);
 
+	// SDL port: Quit (NULL) read *NULL below: in DOS that was DS:0, which
+	// Borland's startup code keeps zero (the null pointer check area), so
+	// NULL meant "no error".  Same here.
+	if (!error)
+		error = "";
+
 	ClearMemory ();
 	if (!*error)
 	{
