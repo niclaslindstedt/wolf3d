@@ -12,3 +12,6 @@
 //#define DEBCHECK
 #define CARMACIZED
 //#define UPLOAD
+#ifdef WOLF_SHAREWARE		// SDL port: make WOLF_VERSION=wl1 (the shareware episode)
+#define UPLOAD
+#endif

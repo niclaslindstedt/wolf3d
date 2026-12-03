@@ -1,5 +1,6 @@
-# Compile-only check on Linux and macOS. No game data is used (or ever
-# allowed in this repository), so nothing is run beyond --help.
+# Compile on Linux and macOS (all three data versions), then run the game
+# headless on the freely distributable shareware episode. No game data is
+# ever committed to this repository.
 name: build
 
 on:
@@ -43,6 +44,9 @@ jobs:
       - name: Build (GT / Activision v1.4 data)
         run: make CC=${{ matrix.cc }} WOLF_VERSION=gt
 
+      - name: Build (v1.4 shareware data)
+        run: make CC=${{ matrix.cc }} WOLF_VERSION=wl1
+
       - name: Check outputs
         run: |
           ls -l wolf3d
@@ -51,3 +55,44 @@ jobs:
 
       - name: Agent tool help
         run: python3 tools/agentshot.py -h
+
+  # Runs the game headless on the free v1.4 shareware episode (downloaded by
+  # `make shareware`, never committed): E1M1 frozen + benchmarked, the menu,
+  # a short walk. The screenshots are kept as an artifact.
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    name: smoke ${{ matrix.os }} (shareware)
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libsdl2-dev p7zip-full
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install sdl2 p7zip
+
+      - name: Build (shareware) and fetch the shareware data
+        run: |
+          make WOLF_VERSION=wl1
+          make shareware
+
+      - name: Run
+        run: |
+          python3 tools/agentshot.py --map e1m1 --pause --bench 100 --ents --out shots/e1m1
+          python3 tools/agentshot.py --map e1m2 --weapon pistol --cmd "press up 70" --cmd "press ctrl 10" --out shots/walk
+          python3 tools/agentshot.py --menu --settle-ms 2000 --out shots/menu
+          test -s shots/e1m1.png && test -s shots/walk.png && test -s shots/menu.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots/

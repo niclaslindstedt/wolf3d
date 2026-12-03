@@ -25,6 +25,7 @@ wolf3d/
   tools/agentshot.py automation: warp to a map, place the player, screenshot, frame timing, state
   .github/workflows/build.yml  CI: compile on Linux (gcc, clang, x86_64 + aarch64) and macOS; no game data
   wolf3d             built executable
+  wl1/               shareware data (make shareware), git-ignored like wl6/
   wl6/               game data: local only, git-ignored, NEVER commit or publish
     *.WL6            VSWAP, VGAGRAPH, VGAHEAD, VGADICT, GAMEMAPS, MAPHEAD, AUDIOT, AUDIOHED (make data)
     CONFIG.WL6, SAVEGAM?.WL6   written by the game (your settings, saved games)
@@ -58,15 +59,30 @@ This copies the `*.WL6` data files (not CONFIG.WL6 or saved games: the DOS files
 this build's have 32). On this machine the original install is `~/Games/wolf3d`: the registered
 Apogee v1.4 (`WOLF3D.EXE` says "Please select Read This!"), six episodes.
 
-`WOLF_VERSION` picks the release the build matches: `apogee` (default) or `gt` (`make
+`WOLF_VERSION` picks the release the build matches: `apogee` (default), `wl1` (below) or `gt` (`make
 WOLF_VERSION=gt`; GT Interactive / id / Activision v1.4, the version Steam and GOG sell, and what
 id's `VERSION.H` is set to: `GOODTIMES`). Both use the same file names and chunk counts; the
 difference is in the menus (Read This!, F1 help vs. the boss key). The GT build shows a tenth main
 menu line "None": with `GOODTIMES` the main menu has 9 items but `MainItems` says 10, so
 `WL_MENU.C:DrawMenu` reads into `SndMenu`. That is how id's source behaves; left as is.
 
-Without the full game (CI, cloud) there is nothing to run. The shareware episode (`*.WL1`) needs
-a build with `GFXV_WL1.H` etc. and is not supported. CI only compiles.
+Without the full game (CI, cloud), use the **v1.4 shareware episode** (freely distributable by
+id/Apogee):
+
+```
+make shareware                     # wl1/*.WL1 from ftp.gamers.org/pub/games/wolf3d/official/1wolf14.zip
+make WOLF_VERSION=wl1              # build for it (UPLOAD defined, data in wl1/, maps e1m1..e1m10)
+tools/agentshot.py --map e1m1 --out /tmp/w3d/sw     # agentshot follows ./wolf3d --version
+```
+
+`make shareware` checks the zip's md5 (`e6d75d885e408003d2f4751d8dfd1cb0`, as the Arch `wolf3d-shareware`
+package) and unpacks the DeIce archive inside with `7z` (p7zip). Never commit the files either.
+id's source has no graphics header for v1.4 shareware (its `GFXV_WL1.H` is an older 556-chunk
+layout), so `sdl/GFXV_SW14.H` was made from `GFXV_WL6.H`: 156 chunks = the WL6 chunks plus the
+twelve "Read This!" pictures of the README lump (names from `GFXV_WL1.H`) and only `T_ENDART1`;
+every picture size in the shareware's pic table matches. Its sounds use `AUDIOWL6.H` (288 chunks;
+the missing songs are stubs). CI runs the shareware build headless (`smoke` job, screenshots as an
+artifact).
 
 ## Build and run
 
@@ -255,7 +271,9 @@ instead of `byte far *` into A000), `asm pushf/cli/popf` -> `PC_Cli/PC_Popf`; th
 `pcSound`, `alSound`.
 
 Build configuration: `VERSION.H` defines `GOODTIMES` unless `WOLF_APOGEE` (`make
-WOLF_VERSION=apogee`, the default here).
+WOLF_VERSION=apogee`, the default here), and `UPLOAD` with `WOLF_SHAREWARE` (`WOLF_VERSION=wl1`,
+which also sets `WOLF_APOGEE`); `ID_HEADS.H` then includes `sdl/GFXV_SW14.H` instead of
+`GFXV_WL6.H`.
 
 ## Where things are
 

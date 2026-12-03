@@ -10,7 +10,8 @@ PLAT    := linux
 endif
 
 CC         ?= cc
-# apogee: Apogee's v1.4 data (Read This!, F1 help); gt: GT / id / Activision v1.4
+# apogee: Apogee's v1.4 data (Read This!, F1 help); gt: GT / id / Activision v1.4;
+# wl1: the v1.4 shareware episode (*.WL1)
 WOLF_VERSION ?= apogee
 BUILD      := build-$(PLAT)
 INSTALLDIR ?= ..
@@ -23,6 +24,9 @@ COMMON  := -O2 -g -fno-strict-aliasing -fwrapv -fcommon -ffp-contract=off -std=g
            -Isdl -IWOLFSRC $(SDL_CFLAGS)
 ifeq ($(WOLF_VERSION),apogee)
 COMMON  += -DWOLF_APOGEE
+endif
+ifeq ($(WOLF_VERSION),wl1)
+COMMON  += -DWOLF_APOGEE -DWOLF_SHAREWARE
 endif
 # K&R-era code: pointer type mismatches stay warnings (hidden), as in 1992
 IDWARN  := -w -Wno-error=incompatible-pointer-types -Wno-error=int-conversion
@@ -58,7 +62,7 @@ $(BUILD)/%.o: WOLFSRC/%.C WOLFSRC/*.H sdl/port.h $(BUILD)/version-$(WOLF_VERSION
 $(PORT_ID:%=$(BUILD)/%.o): $(BUILD)/%.o: sdl/%.c WOLFSRC/*.H sdl/*.h $(BUILD)/version-$(WOLF_VERSION) | $(BUILD)
 	$(CC) $(COMMON) $(PORTWARN) -Wno-unused-variable -c -o $@ $<
 
-$(PORT:%=$(BUILD)/%.o): $(BUILD)/%.o: sdl/%.c sdl/*.h | $(BUILD)
+$(PORT:%=$(BUILD)/%.o): $(BUILD)/%.o: sdl/%.c sdl/*.h $(BUILD)/version-$(WOLF_VERSION) | $(BUILD)
 	$(CC) $(COMMON) $(PORTWARN) -c -o $@ $<
 
 # the palette and the signon screen are linked in from id's OBJ files

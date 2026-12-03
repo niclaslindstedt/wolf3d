@@ -37,6 +37,14 @@
 
 void id_main (void);
 
+#if defined(WOLF_SHAREWARE)
+#define WOLF_BUILD	"wl1"
+#elif defined(WOLF_APOGEE)
+#define WOLF_BUILD	"apogee"
+#else
+#define WOLF_BUILD	"gt"
+#endif
+
 static char		sys_datadir[PATH_MAX];
 static char		sys_writedir[PATH_MAX];
 static int		sys_hidden, sys_nosound, sys_fullscreen, sys_scale = 2, sys_volume = 100;
@@ -541,7 +549,7 @@ static void SYS_Usage(void)
 	fprintf(stderr,
 		"usage: wolf3d [port options] [game parameters]\n"
 		"port options:\n"
-		"  --datadir DIR     game data (default: wl6/ next to the executable)\n"
+		"  --datadir DIR     game data (default: wl6/, or wl1/ for the shareware build, next to the executable)\n"
 		"  --writedir DIR    where CONFIG.WL6 and saved games go (default: the data dir)\n"
 		"  --fullscreen      start fullscreen (Alt/Cmd+Enter toggles)\n"
 		"  --scale N         window size 320x240 * N (default 2)\n"
@@ -550,6 +558,7 @@ static void SYS_Usage(void)
 		"  --nomouse         don't capture the mouse\n"
 		"  --hidden          no window (automation, see tools/agentshot.py)\n"
 		"  --agent-...       automation options, see AGENTS.md\n"
+		"  --version         print which data the build reads: apogee, gt (*.WL6) or wl1\n"
 		"game parameters (vanilla): -nowait, -tedlevel N, -baby/-easy/-normal/-hard,\n"
 		"  -goobers (debug keys), -nojoys, -nomouse, -noal, -nosb, -nopro, -noss, -nospr ...\n");
 }
@@ -561,7 +570,11 @@ int main(int argc, char **argv)
 	SDL_Thread *game;
 
 	SYS_ExeDir(exedir, sizeof(exedir), argv[0]);
+#ifdef WOLF_SHAREWARE
+	snprintf(sys_datadir, sizeof(sys_datadir), "%s/wl1", exedir);
+#else
 	snprintf(sys_datadir, sizeof(sys_datadir), "%s/wl6", exedir);
+#endif
 
 	// split port options from the game's DOS command line
 	_argv = calloc(argc + 1, sizeof(char *));
@@ -592,6 +605,11 @@ int main(int argc, char **argv)
 			sys_hidden = 1;
 		else if (!strncmp(a, "--agent", 7) && (n = Agent_Option(argc, argv, i)) > 0)
 			i += n - 1;
+		else if (!strcmp(a, "--version"))
+		{
+			printf("%s\n", WOLF_BUILD);	// the data this build reads
+			return 0;
+		}
 		else if (!strcmp(a, "--help"))
 		{
 			SYS_Usage();
@@ -609,10 +627,15 @@ int main(int argc, char **argv)
 
 	{
 		char probe[PATH_MAX];
-		SYS_Path(probe, sizeof(probe), sys_datadir, "VSWAP.WL6");
+#ifdef WOLF_SHAREWARE
+		const char *vswap = "VSWAP.WL1";
+#else
+		const char *vswap = "VSWAP.WL6";
+#endif
+		SYS_Path(probe, sizeof(probe), sys_datadir, vswap);
 		if (access(probe, R_OK))
 		{
-			fprintf(stderr, "no game data: %s/VSWAP.WL6 is missing (run 'make data', or --datadir DIR)\n", sys_datadir);
+			fprintf(stderr, "no game data: %s/%s is missing (run 'make data', or --datadir DIR)\n", sys_datadir, vswap);
 			return 1;
 		}
 	}

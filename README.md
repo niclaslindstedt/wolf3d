@@ -30,9 +30,13 @@ from your own copy of the full game (the `*.WL6` files):
     make data                            # from ~/Games/wolf3d
     make data GAMEDIR="/path/to/wolf3d"  # VSWAP.WL6, VGAGRAPH.WL6, GAMEMAPS.WL6, AUDIOT.WL6, ...
 
+No full copy? The v1.4 shareware episode is free: `make shareware` downloads id's official
+`1wolf14.zip` (md5-checked; needs `curl`, `unzip`, `7z`) into `wl1/`, and `make WOLF_VERSION=wl1`
+builds for it.
+
 The build matches the data's release: `WOLF_VERSION=apogee` (default; Apogee's v1.4, with "Read
 This!") or `WOLF_VERSION=gt` (GT Interactive / id / Activision v1.4, which is what Steam and GOG
-sell, and what id's source is configured for).
+sell, and what id's source is configured for), or `WOLF_VERSION=wl1` (the shareware episode).
 
 ## Build and run
 

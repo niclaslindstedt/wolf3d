@@ -1,6 +1,7 @@
 # Game data: copyrighted id Software / Apogee / Activision assets. NEVER commit any of it.
 # Use `make data` to copy it from your own Wolfenstein 3-D install.
 /wl6/
+/wl1/
 *.WL1
 *.WL3
 *.WL6

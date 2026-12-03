@@ -27,7 +27,11 @@ extern	char		far signon;
 
 #ifndef SPEAR
 
+#ifdef WOLF_SHAREWARE			// SDL port: v1.4 shareware (sdl/GFXV_SW14.H)
+#include "GFXV_SW14.H"
+#else
 #include "GFXV_WL6.H"
+#endif
 #include "AUDIOWL6.H"
 #include "MAPSWL6.H"
 

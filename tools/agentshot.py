@@ -10,6 +10,9 @@ Examples
   tools/agentshot.py --map e1m1 --cmd "press up 35" --cmd "press space 2" --settle 70 --ents --out /tmp/w3d/door
   tools/agentshot.py --menu --out /tmp/w3d/title      # no map: what is on screen after --settle-ms
 
+Works with whichever build ./wolf3d is (make, make WOLF_VERSION=gt, or WOLF_VERSION=wl1 for the
+shareware episode in wl1/: maps e1m1..e1m10).
+
 Outputs <out>.png (320x200, or 320x240*scale shown 4:3), <out>.json (bench + state), <out>.log
 (the game's output, every agent command), with --ents <out>.ents.json (all actors).
 Prints the JSON to stdout. Exit status 0 on success.
@@ -26,8 +29,12 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE = os.path.join(ROOT, "wolf3d")
-DATA = os.path.join(ROOT, "wl6")
-HOME = os.path.join(DATA, "agent", "home")      # config/saves of agent runs (not your CONFIG.WL6)
+
+
+def build_version():
+    """apogee / gt (reads wl6/*.WL6) or wl1 (the shareware episode, wl1/*.WL1)"""
+    out = subprocess.run([ENGINE, "--version"], capture_output=True, text=True).stdout.strip()
+    return out or "apogee"
 
 SKILLS = {"baby": 0, "easy": 1, "normal": 2, "hard": 3}
 WEAPONS = ["knife", "pistol", "machinegun", "chaingun"]
@@ -89,9 +96,16 @@ def skill(s):
 def run(args):
     if not os.path.exists(ENGINE):
         subprocess.run(["make", "-s", "-C", ROOT], check=True)
-    if not os.path.exists(os.path.join(DATA, "VSWAP.WL6")):
-        sys.exit("wl6/VSWAP.WL6 missing: run 'make data'")
-    os.makedirs(HOME, exist_ok=True)
+    version = build_version()
+    ext = "WL1" if version == "wl1" else "WL6"
+    data = os.path.join(ROOT, ext.lower())
+    home = os.path.join(data, "agent", "home")      # config/saves of agent runs (not your CONFIG)
+    if not os.path.exists(os.path.join(data, "VSWAP." + ext)):
+        sys.exit(f"{ext.lower()}/VSWAP.{ext} missing: run " +
+                 ("'make shareware'" if version == "wl1" else "'make data'"))
+    if version == "wl1" and args.map and parse_map(args.map) >= 10:
+        sys.exit("the shareware episode has maps e1m1..e1m10 only")
+    os.makedirs(home, exist_ok=True)
     out = os.path.abspath(args.out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     png, js, log, ents = out + ".png", out + ".json", out + ".log", out + ".ents.json"
@@ -99,7 +113,7 @@ def run(args):
         if os.path.exists(f):
             os.remove(f)
 
-    cmdline = [ENGINE, "--writedir", HOME, "--agent-timeout", str(args.timeout)]
+    cmdline = [ENGINE, "--writedir", home, "--agent-timeout", str(args.timeout)]
     if not args.show:
         cmdline.append("--hidden")
     else:
@@ -142,7 +156,7 @@ def run(args):
             script.append(f"ents {ents}")
         script += [f"capture {png} {args.scale}", "quit"]
 
-    script_file = os.path.join(HOME, f"script{os.getpid()}.txt")
+    script_file = os.path.join(home, f"script{os.getpid()}.txt")
     with open(script_file, "w") as f:
         f.write("\n".join(script) + "\n")
     cmdline += ["--agent-script", script_file] + game
